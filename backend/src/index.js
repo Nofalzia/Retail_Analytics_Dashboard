@@ -29,6 +29,8 @@ import stockoutRouter   from './routes/stockout.js';
 import forecastRouter   from './routes/forecast.js';
 import uploadRouter     from './routes/upload.js';
 import recommendationsRouter from './routes/recommendations.js';
+import { requireAuth } from './middleware/auth.js';
+import { demoGuard } from './middleware/demoGuard.js';
 
 const app  = express();
 const PORT = process.env.PORT || 3001;
@@ -113,12 +115,12 @@ app.get('/health', async (_req, res) => {
 });
 
 // ── API routes ────────────────────────────────────────────────────────────────
-app.use('/api/overview', overviewRouter);
-app.use('/api/alerts',   alertsRouter);
-app.use('/api/stockout', stockoutRouter);
-app.use('/api/forecast', forecastRouter);
-app.use('/api/upload',   uploadRouter);
-app.use('/api/recommendations', recommendationsRouter);
+app.use('/api/overview', requireAuth, demoGuard, overviewRouter);
+app.use('/api/alerts',   requireAuth, demoGuard, alertsRouter);
+app.use('/api/stockout', requireAuth, demoGuard, stockoutRouter);
+app.use('/api/forecast', requireAuth, demoGuard, forecastRouter);
+app.use('/api/upload',   requireAuth, demoGuard, uploadRouter);
+app.use('/api/recommendations', requireAuth, demoGuard, recommendationsRouter);
 
 // ── Minimal auth endpoint ─────────────────────────────────────────────────────
 // A full auth system is out of Phase 2 scope, but we need something to issue

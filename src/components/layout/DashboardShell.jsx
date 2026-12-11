@@ -4,6 +4,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useTheme, useDesignTokens } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { DEMO_TENANTS, findDemoTenantBySlug } from '../../config/demoTenants';
+import { DEMO_STORE_ID, resolveStoreId } from '../../utils/resolveStoreId';
 
 /**
  * ============================================================================
@@ -234,35 +235,57 @@ function MoonIcon({ className }) {
 // Sidebar (desktop, persistent)
 // ----------------------------------------------------------------------------
 
-const SidebarNavLink = ({ item, isActive, onSelect, accent = null, accentInk = null }) => {
+const SidebarNavLink = ({
+  item,
+  isActive,
+  onSelect,
+  accent = null,
+  accentInk = null,
+  disabled = false,
+}) => {
   const { label, Icon } = item;
   const { PALETTE } = useDesignTokens();
 
   return (
     <button
       type="button"
-      onClick={() => onSelect(item.id)}
+      onClick={() => {
+        if (!disabled) onSelect(item.id);
+      }}
+      disabled={disabled}
+      title={disabled ? 'Read-only demo' : undefined}
+      aria-label={disabled ? `${label} — Read-only demo` : undefined}
       aria-current={isActive ? 'page' : undefined}
-      className="group flex w-full items-center gap-3 rounded-xl px-4 py-2.5 text-sm font-medium transition-colors duration-150"
+      className="group flex w-full items-center gap-3 rounded-xl px-4 py-2.5 text-sm font-medium transition-colors duration-150 disabled:cursor-not-allowed"
       style={
-        isActive
-          ? { backgroundColor: accent ?? PALETTE.bottleGreen, color: accentInk ?? PALETTE.cream }
-          : { color: PALETTE.charcoalMuted }
+        disabled
+          ? { backgroundColor: 'transparent', color: PALETTE.charcoalMuted, opacity: 0.75 }
+          : isActive
+            ? { backgroundColor: accent ?? PALETTE.bottleGreen, color: accentInk ?? PALETTE.cream }
+            : { color: PALETTE.charcoalMuted }
       }
       onMouseEnter={(e) => {
-        if (!isActive) e.currentTarget.style.backgroundColor = PALETTE.sand;
+        if (!disabled && !isActive) e.currentTarget.style.backgroundColor = PALETTE.sand;
       }}
       onMouseLeave={(e) => {
-        if (!isActive) e.currentTarget.style.backgroundColor = 'transparent';
+        if (!disabled && !isActive) e.currentTarget.style.backgroundColor = 'transparent';
       }}
     >
       <Icon className="h-4.5 w-4.5 shrink-0" />
       <span className="truncate">{label}</span>
+      {disabled && (
+        <span
+          className="ml-auto shrink-0 rounded px-1.5 py-0.5 text-[9px] font-medium"
+          style={{ backgroundColor: PALETTE.sand, color: PALETTE.charcoalMuted }}
+        >
+          Read-only demo
+        </span>
+      )}
     </button>
   );
 };
 
-const Sidebar = ({ activeView, onSelect, tenant = null }) => {
+const Sidebar = ({ activeView, onSelect, tenant = null, isReadOnlyDemo = false }) => {
   const { theme } = useTheme();
   const { PALETTE } = useDesignTokens();
   const { logout } = useAuth();
@@ -312,6 +335,7 @@ const Sidebar = ({ activeView, onSelect, tenant = null }) => {
             onSelect={onSelect}
             accent={accent}
             accentInk={accentInk}
+            disabled={isReadOnlyDemo && item.id === 'data-ingestion'}
           />
         ))}
       </nav>
@@ -352,17 +376,25 @@ const Sidebar = ({ activeView, onSelect, tenant = null }) => {
 // Bottom navigation dock (mobile only)
 // ----------------------------------------------------------------------------
 
-const DockNavLink = ({ item, isActive, onSelect }) => {
+const DockNavLink = ({ item, isActive, onSelect, disabled = false }) => {
   const { label, Icon } = item;
   const { PALETTE } = useDesignTokens();
 
   return (
     <button
       type="button"
-      onClick={() => onSelect(item.id)}
+      onClick={() => {
+        if (!disabled) onSelect(item.id);
+      }}
+      disabled={disabled}
+      title={disabled ? 'Read-only demo' : undefined}
+      aria-label={disabled ? `${label} — Read-only demo` : undefined}
       aria-current={isActive ? 'page' : undefined}
-      className="flex flex-1 flex-col items-center gap-1 py-2.5"
-      style={{ color: isActive ? PALETTE.bottleGreen : PALETTE.charcoalMuted }}
+      className="flex flex-1 flex-col items-center gap-1 py-2.5 disabled:cursor-not-allowed"
+      style={{
+        color: disabled ? PALETTE.charcoalMuted : (isActive ? PALETTE.bottleGreen : PALETTE.charcoalMuted),
+        opacity: disabled ? 0.65 : 1,
+      }}
     >
       <span
         className="flex h-8 w-10 items-center justify-center rounded-full transition-colors duration-200"
@@ -375,7 +407,7 @@ const DockNavLink = ({ item, isActive, onSelect }) => {
   );
 };
 
-const BottomDock = ({ activeView, onSelect }) => {
+const BottomDock = ({ activeView, onSelect, isReadOnlyDemo = false }) => {
   const { theme } = useTheme();
 
   return (
@@ -395,6 +427,7 @@ const BottomDock = ({ activeView, onSelect }) => {
           item={item}
           isActive={activeView === item.id}
           onSelect={onSelect}
+          disabled={isReadOnlyDemo && item.id === 'data-ingestion'}
         />
       ))}
     </nav>
@@ -714,12 +747,24 @@ const DashboardShell = ({
   onRoleChange = () => {},
 }) => {
   const { theme } = useTheme();
-  const { tenant, switchTenant } = useAuth();
+  const { ALERT_SURFACE, CARD_SURFACE, PALETTE } = useDesignTokens();
+  const { tenant, switchTenant, user } = useAuth();
+  const [demoReadOnlyNotice, setDemoReadOnlyNotice] = useState(null);
+  const isReadOnlyDemo = resolveStoreId(user?.storeId, tenant?.slug) === DEMO_STORE_ID;
   // A hash in the URL wins over the prop, so refreshing or opening a shared link
   // keeps the view the user was on.
   const [activeView, setActiveView] = useState(() => readViewFromHash() ?? initialView);
   const [activeRole, setActiveRole] = useState(initialRole);
   const effectiveDataMode = 'live';
+
+  useEffect(() => {
+    const onDemoReadOnly = (event) => {
+      const message = event.detail?.message;
+      if (typeof message === 'string') setDemoReadOnlyNotice(message);
+    };
+    window.addEventListener('rad:demo-read-only', onDemoReadOnly);
+    return () => window.removeEventListener('rad:demo-read-only', onDemoReadOnly);
+  }, []);
 
   // Back/forward (and a hand-edited hash) re-sync the active view.
   useEffect(() => {
@@ -758,7 +803,12 @@ const DashboardShell = ({
       : children;
   return (
     <div className="min-h-screen" style={{ backgroundColor: theme.background }}>
-      <Sidebar activeView={activeView} onSelect={handleNavigate} tenant={tenant} />
+      <Sidebar
+        activeView={activeView}
+        onSelect={handleNavigate}
+        tenant={tenant}
+        isReadOnlyDemo={isReadOnlyDemo}
+      />
 
       {/* Main column — offset for the docked sidebar on lg+ */}
       <div className="lg:ml-64">
@@ -770,11 +820,37 @@ const DashboardShell = ({
         />
 
         <main className="p-4 pb-24 sm:p-6 lg:p-8 lg:pb-8">
+          {demoReadOnlyNotice && (
+            <div
+              role="alert"
+              className="fixed right-4 top-20 z-50 flex max-w-md items-start gap-4 rounded-xl p-4 shadow-lg"
+              style={{
+                ...CARD_SURFACE,
+                borderLeft: `4px solid ${ALERT_SURFACE.warning.borderColor}`,
+              }}
+            >
+              <p className="text-sm leading-relaxed" style={{ color: PALETTE.charcoal }}>
+                {demoReadOnlyNotice}
+              </p>
+              <button
+                type="button"
+                onClick={() => setDemoReadOnlyNotice(null)}
+                className="shrink-0 text-xs font-medium"
+                style={{ color: PALETTE.bottleGreen }}
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
           <div className="mx-auto max-w-[1400px]">{content}</div>
         </main>
       </div>
 
-      <BottomDock activeView={activeView} onSelect={handleNavigate} />
+      <BottomDock
+        activeView={activeView}
+        onSelect={handleNavigate}
+        isReadOnlyDemo={isReadOnlyDemo}
+      />
     </div>
   );
 };

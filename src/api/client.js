@@ -11,6 +11,8 @@
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3001';
 const TOKEN_KEY = 'rad_token';
+const DEMO_READ_ONLY_MESSAGE =
+  'This is a read-only demo. Sign up for your own store to upload data.';
 
 export const getToken  = ()      => localStorage.getItem(TOKEN_KEY);
 export const setToken  = (token) => localStorage.setItem(TOKEN_KEY, token);
@@ -33,6 +35,18 @@ const notifyUnauthorized = () => {
   }
 };
 
+const notifyDemoReadOnly = (status, body) => {
+  if (
+    status === 403
+    && (body?.error === DEMO_READ_ONLY_MESSAGE || body?.message === DEMO_READ_ONLY_MESSAGE)
+    && typeof window !== 'undefined'
+  ) {
+    window.dispatchEvent(new CustomEvent('rad:demo-read-only', {
+      detail: { message: DEMO_READ_ONLY_MESSAGE },
+    }));
+  }
+};
+
 // ── Base fetch wrapper ────────────────────────────────────────────────────────
 
 async function apiFetch(path, options = {}) {
@@ -51,7 +65,10 @@ async function apiFetch(path, options = {}) {
 
   if (!res.ok) {
     const body = await res.json().catch(() => ({ message: res.statusText }));
-    const err  = new Error(body.message || 'API request failed');
+    notifyDemoReadOnly(res.status, body);
+    const err  = new Error(
+      body.message || (body.error === DEMO_READ_ONLY_MESSAGE ? DEMO_READ_ONLY_MESSAGE : 'API request failed'),
+    );
     err.status = res.status;
     err.code   = body.error;   // machine-readable code, e.g. 'DUPLICATE_FILE'
     err.data   = body;
@@ -146,7 +163,10 @@ export const api = {
         let body = {};
         try { body = JSON.parse(xhr.responseText); } catch { /* non-JSON body */ }
         if (xhr.status >= 200 && xhr.status < 300) return resolve(body);
-        const err = new Error(body.message || 'Upload failed');
+        notifyDemoReadOnly(xhr.status, body);
+        const err = new Error(
+          body.message || (body.error === DEMO_READ_ONLY_MESSAGE ? DEMO_READ_ONLY_MESSAGE : 'Upload failed'),
+        );
         err.status = xhr.status;
         err.code   = body.error;   // machine-readable code, e.g. 'DUPLICATE_FILE'
         err.data   = body;
